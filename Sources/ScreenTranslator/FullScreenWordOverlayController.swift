@@ -32,6 +32,8 @@ final class FullScreenWordOverlayController {
     private var activeTask: Task<Void, Never>?
     private var isActive = false
     private var isScanning = false
+    private var currentFullScreenText: String = ""
+    private var currentScreenJPEG: Data?
     var onDismissRestoreFocus: (() -> Void)?
 
     func toggleOrStart() {
@@ -145,6 +147,8 @@ final class FullScreenWordOverlayController {
             }
 
             let (words, sentences) = Self.recognizeTokens(in: cgImage, viewSize: screenRect.size)
+            let fullText = sentences.map(\.text).joined(separator: "\n")
+            let contextJPEG = Self.makeCompactJPEG(from: image, maxDimension: 1024, quality: 0.72)
 
             DispatchQueue.main.async {
                 guard let self = self else { return }
@@ -152,6 +156,8 @@ final class FullScreenWordOverlayController {
                 self.hideHUD()
                 guard !self.isActive else { return }
                 self.isActive = true
+                self.currentFullScreenText = fullText
+                self.currentScreenJPEG = contextJPEG
 
                 let scanWindow = FullScreenScanWindow(
                     screen: targetScreen,
@@ -198,6 +204,8 @@ final class FullScreenWordOverlayController {
             window = nil
         }
         isActive = false
+        currentFullScreenText = ""
+        currentScreenJPEG = nil
         if restoreFocus && wasActive {
             onDismissRestoreFocus?()
         }
@@ -207,9 +215,11 @@ final class FullScreenWordOverlayController {
         activeTask?.cancel()
         let settings = AppSettings.shared
         let contextKey = settings.contextPrompt
+        let fullText = currentFullScreenText
+        let screenJPEG = currentScreenJPEG
 
         if item.isSentence {
-            let cacheKey = "\(item.text)|\(contextKey)"
+            let cacheKey = "\(item.text)|\(fullText)|\(contextKey)"
             if let cached = sentenceCache[cacheKey] {
                 completion(.sentence(cached))
                 return
@@ -219,6 +229,8 @@ final class FullScreenWordOverlayController {
                 do {
                     let result = try await TranslationService.shared.translateText(
                         sentence: item.text,
+                        fullScreenText: fullText,
+                        screenImageJPEG: screenJPEG,
                         settings: settings
                     )
                     guard !Task.isCancelled else { return }
@@ -234,7 +246,7 @@ final class FullScreenWordOverlayController {
                 }
             }
         } else {
-            let cacheKey = "\(item.text.lowercased())|\(item.contextLine)|\(contextKey)"
+            let cacheKey = "\(item.text.lowercased())|\(item.contextLine)|\(fullText)|\(contextKey)"
             if let cached = wordCache[cacheKey] {
                 completion(.word(cached))
                 return
@@ -245,6 +257,8 @@ final class FullScreenWordOverlayController {
                     let result = try await TranslationService.shared.lookupWord(
                         word: item.text,
                         sentenceContext: item.contextLine,
+                        fullScreenText: fullText,
+                        screenImageJPEG: screenJPEG,
                         settings: settings
                     )
                     guard !Task.isCancelled else { return }
@@ -347,6 +361,42 @@ final class FullScreenWordOverlayController {
         }
 
         return (wordItems, sentenceItems)
+    }
+
+    /// Downscales the captured screen to a compact JPEG so the VLM can understand full-screen visual context quickly.
+    private static func makeCompactJPEG(from image: NSImage, maxDimension: CGFloat, quality: CGFloat) -> Data? {
+        guard let rep = image.representations.first else { return nil }
+        let width = CGFloat(rep.pixelsWide)
+        let height = CGFloat(rep.pixelsHigh)
+        let longest = max(width, height)
+        guard longest > 0 else { return nil }
+
+        let scale = min(1.0, maxDimension / longest)
+        let targetW = max(1, Int((width * scale).rounded()))
+        let targetH = max(1, Int((height * scale).rounded()))
+
+        guard let newRep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: targetW,
+            pixelsHigh: targetH,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            return nil
+        }
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: newRep)
+        NSGraphicsContext.current?.imageInterpolation = .high
+        image.draw(in: NSRect(x: 0, y: 0, width: targetW, height: targetH))
+        NSGraphicsContext.restoreGraphicsState()
+
+        return newRep.representation(using: .jpeg, properties: [.compressionFactor: quality])
     }
 }
 

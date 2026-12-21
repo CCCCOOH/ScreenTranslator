@@ -195,7 +195,13 @@ final class TranslationService {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    func lookupWord(word: String, sentenceContext: String, settings: AppSettings) async throws -> WordLookupResult {
+    func lookupWord(
+        word: String,
+        sentenceContext: String,
+        fullScreenText: String = "",
+        screenImageJPEG: Data? = nil,
+        settings: AppSettings
+    ) async throws -> WordLookupResult {
         let baseURL = settings.apiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = chatCompletionsURL(from: baseURL) else {
             throw TranslationError.invalidBaseURL
@@ -211,26 +217,45 @@ final class TranslationService {
             : settings.targetLanguage
 
         let systemPrompt = """
-        你是一个精通英语词汇和游戏/阅读语境的即时查词助手。
-        用户会给你一个英文单词、它所在的原句，以及当前背景语境。
-        请结合原句和背景语境，给出这个单词在当前语境下最贴切的\(targetLang)释义。
+        你是一个精通英语词汇、多模态画面理解与游戏/阅读语境的即时查词与解释助手。
+        用户会给你：
+        1. 整个屏幕的截图画面（观察角色、场景、氛围、UI 与所有文字）
+        2. 屏幕上识别出的完整英文文本
+        3. 用户点击的具体单词及所在行
+        4. 当前背景语境
+
+        请先综合理解整个屏幕的画面语义、角色情绪与完整对话上下文，再给出这个单词在当前场景下最贴切的\(targetLang)意思与简短解释。
 
         请严格只输出一个 JSON 对象，不要附加 Markdown 代码块或任何额外说明：
-        {"word":"单词原型或原词","phonetic":"音标（如 /ˈlaɪbrəri/，不确定可留空）","pos":"词性（如 n. / v. / adj.）","meaning":"当前语境下最精准简短的中文意思","note":"可选，简短补充语气/双关/固定搭配（不超过20字，无则留空）"}
+        {"word":"单词","phonetic":"音标（不确定可留空）","pos":"词性（如 n. / v. / adj. / prep.）","meaning":"结合画面与完整语境下最精准的中文意思","note":"结合当前画面和整段对话的简短解释/语气/双关（不超过35字，无则留空）"}
         """
 
-        var userPrompt = "单词：\(word)\n所在句子：\(sentenceContext)"
+        var userPrompt = "点击单词：\(word)\n所在行：\(sentenceContext)"
+        if !fullScreenText.isEmpty {
+            userPrompt += "\n全屏完整文字：\n\(fullScreenText)"
+        }
         if !contextText.isEmpty {
             userPrompt += "\n当前背景语境：\(contextText)"
         }
 
+        let userMessageContent: Any
+        if let jpegData = screenImageJPEG {
+            let b64 = jpegData.base64EncodedString()
+            userMessageContent = [
+                ["type": "text", "text": userPrompt],
+                ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(b64)"]]
+            ]
+        } else {
+            userMessageContent = userPrompt
+        }
+
         let payload: [String: Any] = [
             "model": settings.model.trimmingCharacters(in: .whitespacesAndNewlines),
-            "temperature": 0.1,
+            "temperature": 0.15,
             "max_tokens": 1024,
             "messages": [
                 ["role": "system", "content": systemPrompt],
-                ["role": "user", "content": userPrompt]
+                ["role": "user", "content": userMessageContent]
             ]
         ]
 
@@ -262,7 +287,12 @@ final class TranslationService {
         return parseWordOutput(raw, fallbackWord: word)
     }
 
-    func translateText(sentence: String, settings: AppSettings) async throws -> TranslationResult {
+    func translateText(
+        sentence: String,
+        fullScreenText: String = "",
+        screenImageJPEG: Data? = nil,
+        settings: AppSettings
+    ) async throws -> TranslationResult {
         let baseURL = settings.apiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = chatCompletionsURL(from: baseURL) else {
             throw TranslationError.invalidBaseURL
@@ -278,14 +308,30 @@ final class TranslationService {
             : settings.targetLanguage
 
         let systemPrompt = """
-        你是一个精通游戏本地化和语境理解的英译中助手。
-        请结合用户提供的当前背景语境，将给出的英文句子自然、传神地翻译为\(targetLang)。
-        请只直接输出最终的\(targetLang)译文，不要附加引号、解释或任何前缀。
+        你是一个精通多模态画面理解与游戏本地化的英译中助手。
+        用户会给你：整个屏幕的截图画面、屏幕上识别出的完整文本、当前背景语境，以及需要翻译的具体句子。
+        请先理解整个屏幕的画面氛围、角色关系和完整对话语义，再将目标句子自然、传神地翻译为\(targetLang)。
+        如有必要，可在译文下一行附一句极简括注（“注：……”说明语气/梗/语境，不超过30字）。
+        请直接输出最终结果，不要附加引号或多余说明。
         """
 
-        var userPrompt = "原句：\(sentence)"
+        var userPrompt = "目标句子：\(sentence)"
+        if !fullScreenText.isEmpty {
+            userPrompt += "\n全屏完整文字：\n\(fullScreenText)"
+        }
         if !contextText.isEmpty {
             userPrompt += "\n当前背景语境：\(contextText)"
+        }
+
+        let userMessageContent: Any
+        if let jpegData = screenImageJPEG {
+            let b64 = jpegData.base64EncodedString()
+            userMessageContent = [
+                ["type": "text", "text": userPrompt],
+                ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(b64)"]]
+            ]
+        } else {
+            userMessageContent = userPrompt
         }
 
         let payload: [String: Any] = [
@@ -294,7 +340,7 @@ final class TranslationService {
             "max_tokens": 1024,
             "messages": [
                 ["role": "system", "content": systemPrompt],
-                ["role": "user", "content": userPrompt]
+                ["role": "user", "content": userMessageContent]
             ]
         ]
 
