@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+*.swp
+*~
+
+# Build artifacts
+build/
+.build/
+dist/
+*.dmg
+*.app/
+.swiftpm/
+
+# Local env / secrets
+.env
+.env.*
+*.plist.local

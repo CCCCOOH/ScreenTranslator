@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- macOS-style deep night gradient background -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="50%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#0B1120"/>
+    </linearGradient>
+
+    <!-- Ambient glow behind viewfinder -->
+    <radialGradient id="ambientGlow" cx="50%" cy="42%" r="48%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#6366F1" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Corner bracket gradient -->
+    <linearGradient id="cropGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="50%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+
+    <!-- Back bubble (source text / A) -->
+    <linearGradient id="backBubbleGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E3A5F"/>
+      <stop offset="100%" stop-color="#172554"/>
+    </linearGradient>
+
+    <!-- Front floating translation card -->
+    <linearGradient id="frontCardGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E0F2FE"/>
+    </linearGradient>
+
+    <!-- Sparkle accent gradient -->
+    <linearGradient id="sparkleGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+
+    <!-- Subtle inner border highlight -->
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+    </linearGradient>
+
+    <!-- Soft drop shadow for floating card -->
+    <filter id="cardShadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#020617" flood-opacity="0.55"/>
+    </filter>
+
+    <filter id="glowSoft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Outer rounded macOS squircle (with standard inset padding) -->
+  <rect x="64" y="64" width="896" height="896" rx="200" ry="200" fill="url(#bgGrad)"/>
+  <rect x="64" y="64" width="896" height="896" rx="200" ry="200" fill="url(#ambientGlow)"/>
+  <rect x="66" y="66" width="892" height="892" rx="198" ry="198" fill="none" stroke="url(#rimGrad)" stroke-width="4"/>
+
+  <!-- Subtle grid dots suggesting screen pixels -->
+  <g fill="#94A3B8" opacity="0.14">
+    <circle cx="290" cy="290" r="5"/><circle cx="370" cy="290" r="5"/><circle cx="450" cy="290" r="5"/>
+    <circle cx="574" cy="290" r="5"/><circle cx="654" cy="290" r="5"/><circle cx="734" cy="290" r="5"/>
+    <circle cx="290" cy="734" r="5"/><circle cx="370" cy="734" r="5"/><circle cx="450" cy="734" r="5"/>
+    <circle cx="574" cy="734" r="5"/><circle cx="654" cy="734" r="5"/><circle cx="734" cy="734" r="5"/>
+  </g>
+
+  <!-- Viewfinder / Screenshot region corner brackets -->
+  <g fill="none" stroke="url(#cropGrad)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" filter="url(#glowSoft)">
+    <!-- Top-left -->
+    <path d="M214 342 L214 252 Q214 214 252 214 L342 214"/>
+    <!-- Top-right -->
+    <path d="M682 214 L772 214 Q810 214 810 252 L810 342"/>
+    <!-- Bottom-left -->
+    <path d="M214 682 L214 772 Q214 810 252 810 L342 810"/>
+    <!-- Bottom-right -->
+    <path d="M682 810 L772 810 Q810 810 810 772 L810 682"/>
+  </g>
+
+  <!-- Back source-text card ("A" / original screen region) -->
+  <g transform="translate(260, 264)">
+    <rect x="0" y="0" width="310" height="260" rx="44" ry="44"
+          fill="url(#backBubbleGrad)" stroke="#60A5FA" stroke-opacity="0.48" stroke-width="6"/>
+    <!-- Stylized "A" glyph -->
+    <text x="116" y="176"
+          text-anchor="middle"
+          font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Rounded', 'Helvetica Neue', sans-serif"
+          font-size="162"
+          font-weight="700"
+          fill="#93C5FD"
+          opacity="0.95">A</text>
+  </g>
+
+  <!-- Front floating translation card ("文" / Chinese overlay) -->
+  <g transform="translate(442, 442)" filter="url(#cardShadow)">
+    <rect x="0" y="0" width="324" height="284" rx="48" ry="48" fill="url(#frontCardGrad)"/>
+    <rect x="2" y="2" width="320" height="280" rx="46" ry="46" fill="none" stroke="#FFFFFF" stroke-width="4"/>
+
+    <!-- Accent top pill indicator on floating card -->
+    <rect x="38" y="32" width="66" height="12" rx="6" fill="#38BDF8" opacity="0.9"/>
+    <circle cx="264" cy="38" r="7" fill="#6366F1" opacity="0.65"/>
+
+    <!-- Stylized "文" glyph -->
+    <text x="162" y="214"
+          text-anchor="middle"
+          font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', sans-serif"
+          font-size="168"
+          font-weight="700"
+          fill="#0F172A">文</text>
+  </g>
+
+  <!-- Context AI sparkle badge (top-right inside viewfinder) -->
+  <g transform="translate(698, 302)" filter="url(#glowSoft)">
+    <path d="M0 -54 Q6 -6 54 0 Q6 6 0 54 Q-6 6 -54 0 Q-6 -6 0 -54 Z" fill="url(#sparkleGrad)"/>
+  </g>
+</svg>
