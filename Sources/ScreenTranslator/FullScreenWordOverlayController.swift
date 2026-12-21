@@ -25,6 +25,7 @@ enum PopupContentState {
 
 final class FullScreenWordOverlayController {
     private var window: FullScreenScanWindow?
+    private var hudWindow: ScanStatusHUDWindow?
     private var keyMonitor: Any?
     private var wordCache: [String: WordLookupResult] = [:]
     private var sentenceCache: [String: String] = [:]
@@ -38,6 +39,36 @@ final class FullScreenWordOverlayController {
             dismiss(restoreFocus: true)
         } else {
             startScan()
+        }
+    }
+
+    private func showHUD(on screen: NSScreen, message: String, isError: Bool = false) {
+        hideHUD()
+        let hud = ScanStatusHUDWindow(screen: screen, message: message, isError: isError) { [weak self] in
+            self?.hideHUD()
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                NSWorkspace.shared.open(url)
+            }
+        } onClose: { [weak self] in
+            self?.hideHUD()
+            self?.onDismissRestoreFocus?()
+        }
+        hudWindow = hud
+        hud.orderFrontRegardless()
+        if isError {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { [weak self] in
+                if self?.hudWindow === hud {
+                    self?.hideHUD()
+                }
+            }
+        }
+    }
+
+    private func hideHUD() {
+        if let h = hudWindow {
+            h.orderOut(nil)
+            h.close()
+            hudWindow = nil
         }
     }
 
@@ -62,6 +93,8 @@ final class FullScreenWordOverlayController {
         let rectArg = String(format: "%.0f,%.0f,%.0f,%.0f", cgX, cgY, screenRect.width, screenRect.height)
 
         isScanning = true
+        showHUD(on: targetScreen, message: "正在识别屏幕文字…", isError: false)
+
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let tempURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent("screen_scan_\(UUID().uuidString).png")
@@ -84,28 +117,29 @@ final class FullScreenWordOverlayController {
                 NSLog("Full-screen screencapture failed: %@", error.localizedDescription)
                 DispatchQueue.main.async {
                     self?.isScanning = false
-                    self?.onDismissRestoreFocus?()
+                    self?.showHUD(on: targetScreen, message: "截图启动失败：\(error.localizedDescription)", isError: true)
                 }
                 return
             }
 
-            // Timeout after 5s so a blocked TCC permission dialog can never freeze the app
-            if doneSemaphore.wait(timeout: .now() + 5.0) == .timedOut {
+            // Timeout after 6s so a blocked TCC permission dialog can never freeze the app
+            if doneSemaphore.wait(timeout: .now() + 6.0) == .timedOut {
                 process.terminate()
                 DispatchQueue.main.async {
                     self?.isScanning = false
-                    self?.onDismissRestoreFocus?()
+                    self?.showHUD(on: targetScreen, message: "截图等待超时，请检查录屏权限（删除旧项后重加）", isError: true)
                 }
                 return
             }
 
             guard process.terminationStatus == 0,
                   let rawData = try? Data(contentsOf: tempURL),
+                  !rawData.isEmpty,
                   let image = NSImage(data: rawData),
                   let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
                 DispatchQueue.main.async {
                     self?.isScanning = false
-                    self?.onDismissRestoreFocus?()
+                    self?.showHUD(on: targetScreen, message: "未获取到屏幕图像，请检查录屏权限", isError: true)
                 }
                 return
             }
@@ -115,6 +149,7 @@ final class FullScreenWordOverlayController {
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.isScanning = false
+                self.hideHUD()
                 guard !self.isActive else { return }
                 self.isActive = true
 
@@ -777,5 +812,89 @@ private final class FullScreenScanView: NSView {
             attr.draw(with: drawRect, options: [.usesLineFragmentOrigin, .usesFontLeading])
             cursorY -= (h + spacing)
         }
+    }
+}
+
+private final class ScanStatusHUDWindow: NSPanel {
+    init(
+        screen: NSScreen,
+        message: String,
+        isError: Bool,
+        onOpenSettings: @escaping () -> Void,
+        onClose: @escaping () -> Void
+    ) {
+        let w: CGFloat = isError ? 430 : 210
+        let h: CGFloat = isError ? 52 : 44
+        let x = screen.frame.midX - w / 2
+        let y = screen.frame.maxY - 96
+
+        super.init(
+            contentRect: NSRect(x: x, y: y, width: w, height: h),
+            styleMask: [.nonactivatingPanel, .borderless],
+            backing: .buffered,
+            defer: false
+        )
+        self.level = .screenSaver
+        self.isOpaque = false
+        self.backgroundColor = .clear
+        self.hasShadow = true
+        self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        self.isReleasedWhenClosed = false
+
+        let view = ScanStatusHUDView(
+            message: message,
+            isError: isError,
+            onOpenSettings: onOpenSettings,
+            onClose: onClose
+        )
+        self.contentView = NSHostingView(rootView: view)
+    }
+}
+
+private struct ScanStatusHUDView: View {
+    let message: String
+    let isError: Bool
+    let onOpenSettings: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if isError {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 13))
+                    .foregroundColor(.orange)
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+                    .colorScheme(.dark)
+            }
+
+            Text(message)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundColor(.white)
+                .lineLimit(1)
+
+            if isError {
+                Button("打开设置", action: onOpenSettings)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.7))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(
+            Capsule()
+                .fill(Color(red: 0.06, green: 0.08, blue: 0.13).opacity(0.92))
+        )
+        .overlay(
+            Capsule()
+                .stroke(isError ? Color.orange.opacity(0.6) : Color.cyan.opacity(0.55), lineWidth: 1.2)
+        )
     }
 }
