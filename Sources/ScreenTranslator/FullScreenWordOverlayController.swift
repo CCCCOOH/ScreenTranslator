@@ -30,6 +30,7 @@ final class FullScreenWordOverlayController {
     private var sentenceCache: [String: String] = [:]
     private var activeTask: Task<Void, Never>?
     private var isActive = false
+    private var isScanning = false
     var onDismissRestoreFocus: (() -> Void)?
 
     func toggleOrStart() {
@@ -41,7 +42,7 @@ final class FullScreenWordOverlayController {
     }
 
     func startScan() {
-        guard !isActive else { return }
+        guard !isActive, !isScanning else { return }
 
         // Capture the screen where the mouse cursor currently is
         let mouseLoc = NSEvent.mouseLocation
@@ -60,60 +61,91 @@ final class FullScreenWordOverlayController {
         let cgY = primaryScreen.frame.height - screenRect.maxY
         let rectArg = String(format: "%.0f,%.0f,%.0f,%.0f", cgX, cgY, screenRect.width, screenRect.height)
 
-        let tempURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("screen_scan_\(UUID().uuidString).png")
-        defer {
-            try? FileManager.default.removeItem(at: tempURL)
-        }
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        process.arguments = ["-x", "-t", "png", "-R", rectArg, tempURL.path]
-
-        do {
-            try process.run()
-            process.waitUntilExit()
-        } catch {
-            NSLog("Full-screen screencapture failed: %@", error.localizedDescription)
-            return
-        }
-
-        guard process.terminationStatus == 0,
-              let rawData = try? Data(contentsOf: tempURL),
-              let image = NSImage(data: rawData),
-              let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            return
-        }
-
-        let (words, sentences) = Self.recognizeTokens(in: cgImage, viewSize: screenRect.size)
-
-        isActive = true
-        let scanWindow = FullScreenScanWindow(
-            screen: targetScreen,
-            screenshot: image,
-            words: words,
-            sentences: sentences,
-            onSelectItem: { [weak self] item, completion in
-                self?.lookup(item: item, completion: completion)
-            },
-            onDismiss: { [weak self] in
-                self?.dismiss()
+        isScanning = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let tempURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("screen_scan_\(UUID().uuidString).png")
+            defer {
+                try? FileManager.default.removeItem(at: tempURL)
             }
-        )
-        window = scanWindow
-        scanWindow.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
 
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            if event.keyCode == 53 { // Esc
-                self?.dismiss()
-                return nil
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            process.arguments = ["-x", "-t", "png", "-R", rectArg, tempURL.path]
+
+            let doneSemaphore = DispatchSemaphore(value: 0)
+            process.terminationHandler = { _ in
+                doneSemaphore.signal()
             }
-            if event.keyCode == 48 { // Tab toggles 单词 / 句子 mode quickly!
-                self?.window?.toggleMode()
-                return nil
+
+            do {
+                try process.run()
+            } catch {
+                NSLog("Full-screen screencapture failed: %@", error.localizedDescription)
+                DispatchQueue.main.async {
+                    self?.isScanning = false
+                    self?.onDismissRestoreFocus?()
+                }
+                return
             }
-            return event
+
+            // Timeout after 5s so a blocked TCC permission dialog can never freeze the app
+            if doneSemaphore.wait(timeout: .now() + 5.0) == .timedOut {
+                process.terminate()
+                DispatchQueue.main.async {
+                    self?.isScanning = false
+                    self?.onDismissRestoreFocus?()
+                }
+                return
+            }
+
+            guard process.terminationStatus == 0,
+                  let rawData = try? Data(contentsOf: tempURL),
+                  let image = NSImage(data: rawData),
+                  let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                DispatchQueue.main.async {
+                    self?.isScanning = false
+                    self?.onDismissRestoreFocus?()
+                }
+                return
+            }
+
+            let (words, sentences) = Self.recognizeTokens(in: cgImage, viewSize: screenRect.size)
+
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.isScanning = false
+                guard !self.isActive else { return }
+                self.isActive = true
+
+                let scanWindow = FullScreenScanWindow(
+                    screen: targetScreen,
+                    screenshot: image,
+                    words: words,
+                    sentences: sentences,
+                    onSelectItem: { [weak self] item, completion in
+                        self?.lookup(item: item, completion: completion)
+                    },
+                    onDismiss: { [weak self] in
+                        self?.dismiss()
+                    }
+                )
+                self.window = scanWindow
+                scanWindow.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+
+                self.keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+                    if event.keyCode == 53 { // Esc
+                        self?.dismiss()
+                        return nil
+                    }
+                    if event.keyCode == 48 { // Tab toggles 单词 / 句子 mode quickly!
+                        self?.window?.toggleMode()
+                        return nil
+                    }
+                    return event
+                }
+            }
         }
     }
 

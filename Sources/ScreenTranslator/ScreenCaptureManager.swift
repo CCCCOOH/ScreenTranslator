@@ -71,8 +71,12 @@ final class ScreenCaptureManager {
 
         // Wait a tiny moment for the dimmed overlay windows to vanish from screen before capturing
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-            let result = Self.captureRegion(globalRect: globalRect)
-            cb?(result)
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = Self.captureRegion(globalRect: globalRect)
+                DispatchQueue.main.async {
+                    cb?(result)
+                }
+            }
         }
     }
 
@@ -112,11 +116,20 @@ final class ScreenCaptureManager {
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         process.arguments = ["-x", "-t", "png", "-R", rectArg, tempURL.path]
 
+        let doneSemaphore = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in
+            doneSemaphore.signal()
+        }
+
         do {
             try process.run()
-            process.waitUntilExit()
         } catch {
             NSLog("screencapture failed to launch: %@", error.localizedDescription)
+            return nil
+        }
+
+        if doneSemaphore.wait(timeout: .now() + 5.0) == .timedOut {
+            process.terminate()
             return nil
         }
 
