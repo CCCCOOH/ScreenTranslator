@@ -227,7 +227,7 @@ final class TranslationService {
         let payload: [String: Any] = [
             "model": settings.model.trimmingCharacters(in: .whitespacesAndNewlines),
             "temperature": 0.1,
-            "max_tokens": 220,
+            "max_tokens": 1024,
             "messages": [
                 ["role": "system", "content": systemPrompt],
                 ["role": "user", "content": userPrompt]
@@ -291,7 +291,7 @@ final class TranslationService {
         let payload: [String: Any] = [
             "model": settings.model.trimmingCharacters(in: .whitespacesAndNewlines),
             "temperature": 0.2,
-            "max_tokens": 260,
+            "max_tokens": 1024,
             "messages": [
                 ["role": "system", "content": systemPrompt],
                 ["role": "user", "content": userPrompt]
@@ -352,6 +352,18 @@ final class TranslationService {
                     return WordLookupResult(word: word, phonetic: phonetic, pos: pos, meaning: meaning, note: note)
                 }
             }
+        }
+        // Fallback: if a model returned truncated JSON, try extracting "meaning" safely instead of showing raw JSON
+        if cleaned.hasPrefix("{") {
+            if let regex = try? NSRegularExpression(pattern: #""meaning"\s*:\s*"([^"]+)"#),
+               let match = regex.firstMatch(in: cleaned, range: NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned)),
+               let range = Range(match.range(at: 1), in: cleaned) {
+                let extracted = String(cleaned[range])
+                if !extracted.isEmpty {
+                    return WordLookupResult(word: fallbackWord, phonetic: "", pos: "", meaning: extracted, note: "")
+                }
+            }
+            return WordLookupResult(word: fallbackWord, phonetic: "", pos: "", meaning: "返回内容被截断，请重试", note: "")
         }
         return WordLookupResult(word: fallbackWord, phonetic: "", pos: "", meaning: cleaned, note: "")
     }

@@ -835,6 +835,7 @@ private final class ScanStatusHUDWindow: NSPanel {
             defer: false
         )
         self.level = .screenSaver
+        self.sharingType = .none // Keep HUD visible to user, invisible to screencapture!
         self.isOpaque = false
         self.backgroundColor = .clear
         self.hasShadow = true
